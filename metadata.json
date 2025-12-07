@@ -1,0 +1,5 @@
+{
+  "name": "Trivia Time",
+  "description": "A customizable trivia application with profile management, solo play, and simulated multiplayer modes featuring specific scientific and mathematical topics.",
+  "requestFramePermissions": []
+}
