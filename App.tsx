@@ -504,13 +504,19 @@ export default function App() {
   // --- Views ---
 
   const renderHome = () => (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-br from-indigo-500 to-purple-600 p-4">
-      <h1 className="text-6xl font-extrabold text-white mb-12 drop-shadow-lg tracking-tight">Trivia Time</h1>
+    <div className="flex flex-col items-center justify-center min-h-screen bg-blue-100 p-4">
+      <h1 className="text-6xl font-extrabold text-purple-500 mb-12 drop-shadow-sm tracking-tight">Trivia Time</h1>
       <div className="flex flex-col gap-6 w-full max-w-md">
-        <Button onClick={() => setView('PROFILES')} className="w-full text-xl py-6 bg-white/10 backdrop-blur-md border border-white/20 text-white hover:bg-white/20">
+        <Button 
+            onClick={() => setView('PROFILES')} 
+            className="w-full text-xl py-6 bg-blue-600 text-white hover:bg-blue-700 shadow-xl"
+        >
           <Users className="w-6 h-6" /> Profiles
         </Button>
-        <Button onClick={() => setView('TRIVIA_MENU')} className="w-full text-xl py-6 bg-white text-indigo-900 hover:bg-indigo-50 shadow-xl">
+        <Button 
+            onClick={() => setView('TRIVIA_MENU')} 
+            className="w-full text-xl py-6 bg-indigo-600 text-white hover:bg-indigo-700 shadow-xl"
+        >
           <Play className="w-6 h-6 fill-current" /> Trivia Time
         </Button>
       </div>

@@ -62,8 +62,11 @@ export default async function handler(req: any, res: any) {
         3. "Find the explicit equation for the arithmetic sequence: [sequence]"
         4. "Find the recursive equation for the arithmetic sequence: [sequence]"
         
-        Ensure the answer is concise. For equations, use standard notation (e.g., a_n = 3n + 1).
-        Provide 4 distinct options for each question, one being the correct answer.`;
+        Rules:
+        - For recursive equations, YOU MUST INCLUDE the first term (e.g., "a_1 = 2, a_n = a_{n-1} + 4").
+        - For explicit equations, use standard notation (e.g., "a_n = 3n + 1").
+        - Ensure all 4 options are mathematically distinct. Do not provide equivalent values (e.g., do not list "0.5" and "1/2" as separate options).
+        - Provide 4 distinct options for each question, one being the correct answer.`;
     }
 
     try {
