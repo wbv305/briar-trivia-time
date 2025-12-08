@@ -1,3 +1,4 @@
+
 export type ViewState = 
   | 'HOME' 
   | 'PROFILES' 
@@ -64,10 +65,10 @@ export interface GameState {
 
 // Multiplayer Events
 export type GameEvent = 
-  | { type: 'PLAYER_JOIN'; payload: Player }
-  | { type: 'START_GAME'; payload: { questions: Question[], totalQuestions: number } }
-  | { type: 'NEXT_QUESTION'; payload: { question: Question, index: number } }
-  | { type: 'PLAYER_ANSWER'; payload: { playerId: string, answer: string } } // Sent to host
-  | { type: 'ANSWER_RESULT'; payload: { playerId: string, correct: boolean, score: number } } // Sent to all
-  | { type: 'SHOW_ANSWER'; payload: { correctAnswer: string } }
-  | { type: 'GAME_OVER'; payload: { winnerId: string | null } };
+  | { type: 'PLAYER_JOIN'; payload: Player; roomCode: string }
+  | { type: 'START_GAME'; payload: { questions: Question[], totalQuestions: number, players: Player[] }; roomCode: string }
+  | { type: 'NEXT_QUESTION'; payload: { question: Question, index: number }; roomCode: string }
+  | { type: 'PLAYER_ANSWER'; payload: { playerId: string, answer: string }; roomCode: string } 
+  | { type: 'ANSWER_RESULT'; payload: { playerId: string, correct: boolean, score: number }; roomCode: string } 
+  | { type: 'SHOW_ANSWER'; payload: { correctAnswer: string }; roomCode: string }
+  | { type: 'GAME_OVER'; payload: { winnerId: string | null }; roomCode: string };

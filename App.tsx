@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   ArrowLeft, 
@@ -26,7 +27,7 @@ import { multiplayer } from './services/multiplayerService';
 // --- Shared Components ---
 
 const Button: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' }> = ({ className, variant = 'primary', ...props }) => {
-  const baseStyle = "px-6 py-3 rounded-xl font-bold transition-all transform active:scale-95 shadow-md flex items-center justify-center gap-2";
+  const baseStyle = "px-6 py-3 rounded-xl font-bold transition-all transform active:scale-95 shadow-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed";
   const variants = {
     primary: "bg-indigo-600 text-white hover:bg-indigo-700",
     secondary: "bg-white text-gray-800 border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50",
@@ -57,6 +58,7 @@ interface JoinGameProps {
   onReturnToHost: () => void;
   onJoinLocal: (player: Player) => void;
   prefillName?: string;
+  setRoomCode: (code: string) => void;
 }
 
 const JoinGame: React.FC<JoinGameProps> = ({ 
@@ -66,13 +68,17 @@ const JoinGame: React.FC<JoinGameProps> = ({
   isHost,
   onReturnToHost,
   onJoinLocal,
-  prefillName
+  prefillName,
+  setRoomCode
 }) => {
   const [name, setName] = useState(prefillName || '');
   const [code, setCode] = useState('');
   const [joined, setJoined] = useState(false);
 
   const handleJoin = () => {
+    // Sanitize code
+    const cleanCode = code.replace(/\s/g, '');
+
     // Find profile by name
     const profile = profiles.find(p => p.name.trim().toLowerCase() === name.trim().toLowerCase());
     const effectiveProfile = profile || { 
@@ -93,7 +99,8 @@ const JoinGame: React.FC<JoinGameProps> = ({
         soundtrack: effectiveProfile.soundtrack as any
     };
 
-    multiplayer.broadcast({ type: 'PLAYER_JOIN', payload: playerObj });
+    setRoomCode(cleanCode);
+    multiplayer.broadcast({ type: 'PLAYER_JOIN', payload: playerObj, roomCode: cleanCode });
     onJoinLocal(playerObj); // Update local state for same-tab hosting
     setActiveProfileId(effectiveProfile.id);
     setJoined(true);
@@ -211,6 +218,7 @@ export default function App() {
   // Navigation State
   const [view, setView] = useState<ViewState>('HOME');
   const [gameMode, setGameMode] = useState<'SOLO' | 'HOST' | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   
   // Data State
   const [profiles, setProfiles] = useState<UserProfile[]>(() => {
@@ -242,7 +250,8 @@ export default function App() {
   const activeProfile = profiles.find(p => p.id === activeProfileId);
   const currentQuestion = questions[currentQuestionIndex];
   // Helper to determine if I am the host (creator of the room)
-  const isHostInstance = !!roomCode; 
+  const isHost = gameMode === 'HOST';
+  const isHostInstance = isHost && !!roomCode; 
 
   // Persist profiles
   useEffect(() => {
@@ -252,6 +261,12 @@ export default function App() {
   // Multiplayer Listeners
   useEffect(() => {
     const unsub = multiplayer.subscribe((event: GameEvent) => {
+      // Filter events by room code to prevent crossover
+      // Note: roomCode state must be set for both Host (during setup) and Client (during join)
+      if (roomCode && event.roomCode !== roomCode) {
+        return;
+      }
+
       // Logic for Clients (and partially Host to keep sync UI)
       switch (event.type) {
         case 'PLAYER_JOIN':
@@ -262,6 +277,7 @@ export default function App() {
           break;
         case 'START_GAME':
           setQuestions(event.payload.questions);
+          setPlayers(event.payload.players); // Sync complete player list (including host)
           setGameStatus('PLAYING');
           setCurrentQuestionIndex(0);
           answeredPlayerIds.current.clear();
@@ -327,7 +343,7 @@ export default function App() {
       }
     });
     return unsub;
-  }, [players, view, activeProfileId]);
+  }, [players, view, activeProfileId, roomCode]);
 
 
   // Host Logic: Check Answers
@@ -347,7 +363,8 @@ export default function App() {
       // Broadcast to clients
       multiplayer.broadcast({ 
         type: 'ANSWER_RESULT', 
-        payload: { playerId, correct: true, score: newScore } 
+        payload: { playerId, correct: true, score: newScore },
+        roomCode
       });
 
       // UPDATE LOCAL HOST STATE (Host doesn't receive own broadcasts)
@@ -364,7 +381,8 @@ export default function App() {
       // Wrong Logic
       multiplayer.broadcast({ 
         type: 'ANSWER_RESULT', 
-        payload: { playerId, correct: false, score: player.score } 
+        payload: { playerId, correct: false, score: player.score },
+        roomCode
       });
 
       // UPDATE LOCAL HOST STATE
@@ -382,7 +400,11 @@ export default function App() {
          // Everyone answered, all wrong (since roundResolved wasn't true before)
          
          // Show answer then next
-         multiplayer.broadcast({ type: 'SHOW_ANSWER', payload: { correctAnswer: currentQuestion?.answer || '' } });
+         multiplayer.broadcast({ 
+             type: 'SHOW_ANSWER', 
+             payload: { correctAnswer: currentQuestion?.answer || '' },
+             roomCode 
+         });
          
          // UPDATE LOCAL HOST STATE
          setGameStatus('SHOWING_ANSWER');
@@ -405,13 +427,17 @@ export default function App() {
        let topPlayer = players[0];
        players.forEach(p => { if(p.score > topPlayer.score) topPlayer = p; });
        
-       multiplayer.broadcast({ type: 'GAME_OVER', payload: { winnerId: topPlayer?.id } });
+       multiplayer.broadcast({ type: 'GAME_OVER', payload: { winnerId: topPlayer?.id }, roomCode });
        
        // UPDATE LOCAL HOST STATE
        setGameStatus('FINISHED');
        setWinnerId(topPlayer?.id);
     } else {
-      multiplayer.broadcast({ type: 'NEXT_QUESTION', payload: { question: questions[nextIndex], index: nextIndex } });
+      multiplayer.broadcast({ 
+          type: 'NEXT_QUESTION', 
+          payload: { question: questions[nextIndex], index: nextIndex },
+          roomCode
+      });
       
       // UPDATE LOCAL HOST STATE
       setGameStatus('PLAYING');
@@ -492,7 +518,8 @@ export default function App() {
                 // Send answer to host
                 multiplayer.broadcast({ 
                     type: 'PLAYER_ANSWER', 
-                    payload: { playerId: activeProfileId, answer: selectedOption } 
+                    payload: { playerId: activeProfileId, answer: selectedOption },
+                    roomCode
                 });
                 // Lock UI locally until host responds (host will send ANSWER_RESULT)
                 setAnswerLocked(true); 
@@ -660,43 +687,69 @@ export default function App() {
         </div>
 
         <div className="flex justify-end">
-          <Button onClick={async () => {
-             // Generate Code
-             const code = Math.floor(100000 + Math.random() * 900000).toString();
-             setRoomCode(code);
-             
-             if (gameMode === 'SOLO') {
-               // SOLO MODE START
-               const qs = await generateQuestions(selectedTopic, selectedQuestionCount);
-               setQuestions(qs);
-               // Setup solo player
-               const p = profiles.find(pr => pr.id === activeProfileId);
-               if (p) {
-                   setPlayers([{
-                       id: p.id,
-                       name: p.name,
-                       profileId: p.id,
-                       score: 0,
-                       hasAnsweredCurrent: false,
-                       isCorrectCurrent: false,
-                       color: p.color,
-                       soundtrack: p.soundtrack
-                   }]);
-               }
-               // FIX: Ensure game status is playing so inputs unlock
-               setGameStatus('PLAYING');
-               setCurrentQuestionIndex(0);
-               setView('GAME_PLAY_SOLO');
-             } else {
-               // HOST MODE START
-               const qs = await generateQuestions(selectedTopic, selectedQuestionCount);
-               setQuestions(qs);
-               setPlayers([]); // Clear players for new lobby
-               answeredPlayerIds.current.clear(); // Clear ref
-               setView('LOBBY');
+          <Button disabled={isLoading} onClick={async () => {
+             setIsLoading(true);
+             try {
+                // Generate Code
+                const code = Math.floor(100000 + Math.random() * 900000).toString();
+                setRoomCode(code);
+                
+                if (gameMode === 'SOLO') {
+                  // SOLO MODE START
+                  const qs = await generateQuestions(selectedTopic, selectedQuestionCount);
+                  setQuestions(qs);
+                  // Setup solo player
+                  const p = profiles.find(pr => pr.id === activeProfileId);
+                  if (p) {
+                      setPlayers([{
+                          id: p.id,
+                          name: p.name,
+                          profileId: p.id,
+                          score: 0,
+                          hasAnsweredCurrent: false,
+                          isCorrectCurrent: false,
+                          color: p.color,
+                          soundtrack: p.soundtrack
+                      }]);
+                  }
+                  // FIX: Ensure game status is playing so inputs unlock
+                  setGameStatus('PLAYING');
+                  setCurrentQuestionIndex(0);
+                  setView('GAME_PLAY_SOLO');
+                } else {
+                  // HOST MODE START
+                  const qs = await generateQuestions(selectedTopic, selectedQuestionCount);
+                  setQuestions(qs);
+                  
+                  // Initialize Host as a player immediately
+                  const hostProfile = profiles.find(pr => pr.id === activeProfileId);
+                  if (hostProfile) {
+                      const hostPlayer: Player = {
+                          id: hostProfile.id,
+                          name: hostProfile.name,
+                          profileId: hostProfile.id,
+                          score: 0,
+                          hasAnsweredCurrent: false,
+                          isCorrectCurrent: false,
+                          color: hostProfile.color,
+                          soundtrack: hostProfile.soundtrack
+                      };
+                      setPlayers([hostPlayer]);
+                  } else {
+                      setPlayers([]); 
+                  }
+                  
+                  answeredPlayerIds.current.clear(); // Clear ref
+                  setView('LOBBY');
+                }
+             } catch (error) {
+                console.error("Failed to generate game", error);
+                alert("Failed to start game. Please try again.");
+             } finally {
+                setIsLoading(false);
              }
 
-          }}>Continue</Button>
+          }}>{isLoading ? "Generating..." : "Continue"}</Button>
         </div>
       </div>
     </div>
@@ -706,13 +759,15 @@ export default function App() {
     <div className="min-h-screen bg-indigo-900 text-white flex flex-col p-6 relative">
       <BackButton onClick={() => setView('TRIVIA_MENU')} />
       
-      {/* Top Left Join Button as requested */}
-      <button 
-        onClick={() => setView('JOIN_GAME')}
-        className="absolute top-6 left-20 bg-white/20 hover:bg-white/30 px-4 py-2 rounded-lg text-sm font-medium transition"
-      >
-        Join the Game
-      </button>
+      {/* Top Left Join Button: Only show if the current user (Host) is NOT in the player list, which shouldn't happen now, but good safety */}
+      {!players.find(p => p.id === activeProfileId) && (
+        <button 
+            onClick={() => setView('JOIN_GAME')}
+            className="absolute top-6 left-20 bg-white/20 hover:bg-white/30 px-4 py-2 rounded-lg text-sm font-medium transition"
+        >
+            Join the Game
+        </button>
+      )}
 
       <div className="flex-1 flex flex-col items-center justify-center">
         <div className="text-center mb-12">
@@ -743,7 +798,8 @@ export default function App() {
             onClick={() => {
                 multiplayer.broadcast({ 
                     type: 'START_GAME', 
-                    payload: { questions, totalQuestions: questions.length } 
+                    payload: { questions, totalQuestions: questions.length, players }, // Pass synced players
+                    roomCode
                 });
                 // FIX: Update host state locally as broadcast doesn't echo
                 setGameStatus('PLAYING');
@@ -761,7 +817,7 @@ export default function App() {
 
   const renderGame = () => {
     // Unified Game Render for Host, Client, and Solo
-    const isHost = view === 'GAME_PLAY_HOST';
+    const isHost = gameMode === 'HOST';
     const isClient = view === 'GAME_PLAY_CLIENT';
     const isSolo = view === 'GAME_PLAY_SOLO';
     
@@ -770,7 +826,7 @@ export default function App() {
 
     // Navigation buttons for Host toggling between Dashboard and Player View
     const renderHostNav = () => {
-      if (isHost) {
+      if (isHost && view === 'GAME_PLAY_HOST') {
         return (
           <button 
             onClick={() => setView('GAME_PLAY_CLIENT')}
@@ -844,7 +900,7 @@ export default function App() {
                 )}
 
                 {/* Interaction Area */}
-                {isHost && !isSolo ? (
+                {isHost && view === 'GAME_PLAY_HOST' ? (
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-4 w-full max-w-4xl">
                         {players.map(p => (
                             <div key={p.id} className={`p-4 rounded-xl border-2 flex justify-between items-center ${p.isCorrectCurrent ? 'bg-green-100 border-green-500' : p.hasAnsweredCurrent ? 'bg-gray-100 border-gray-400' : 'bg-white border-gray-200'}`}>
@@ -953,6 +1009,7 @@ export default function App() {
               });
             }}
             prefillName={activeProfile?.name}
+            setRoomCode={setRoomCode}
         />
     );
     case 'GAME_PLAY_HOST':
